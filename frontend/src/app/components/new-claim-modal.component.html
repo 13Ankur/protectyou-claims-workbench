@@ -1,0 +1,129 @@
+<div class="modal-backdrop" (click)="close.emit()">
+  <div
+    class="modal-card"
+    (click)="$event.stopPropagation()"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="newClaimTitle"
+  >
+    <header class="modal-header">
+      <div>
+        <h2 id="newClaimTitle">Register New Claim (FNOL)</h2>
+        <p class="modal-subtitle">
+          Select an active policy to auto-populate market, line of business, currency, and limits.
+        </p>
+      </div>
+      <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close modal">✕</button>
+    </header>
+
+    <form [formGroup]="form" (ngSubmit)="submit()" class="modal-body">
+      <div class="field-grid">
+        <label class="field span-2">
+          <span>Policy <strong class="req">*</strong></span>
+          <select formControlName="policyId">
+            <option value="">Select active policy…</option>
+            @for (p of ref()?.policies ?? []; track p.id) {
+              <option [value]="p.id">
+                [{{ p.market }} · {{ p.lineOfBusiness }}] {{ p.policyNumber }} — {{ p.insuredName }}
+                (Limit {{ formatMoney(p.coverageLimitMinor, p.currency) }})
+              </option>
+            }
+          </select>
+        </label>
+
+        @if (selectedPolicy(); as pol) {
+          <div class="policy-preview span-2">
+            <div><span class="lbl">Market</span><strong>{{ pol.market }}</strong></div>
+            <div><span class="lbl">LOB</span><strong>{{ pol.lineOfBusiness }}</strong></div>
+            <div><span class="lbl">Currency</span><strong>{{ pol.currency }}</strong></div>
+            <div>
+              <span class="lbl">Coverage Limit</span>
+              <strong class="tabular">{{ formatMoney(pol.coverageLimitMinor, pol.currency) }}</strong>
+            </div>
+            <div>
+              <span class="lbl">Deductible</span>
+              <strong class="tabular">{{ formatMoney(pol.deductibleMinor, pol.currency) }}</strong>
+            </div>
+          </div>
+        }
+
+        <label class="field">
+          <span>Claimant <strong class="req">*</strong></span>
+          <select formControlName="claimantId">
+            <option value="">Select claimant…</option>
+            @for (c of ref()?.claimants ?? []; track c.id) {
+              <option [value]="c.id">{{ c.fullName }} ({{ c.city }})</option>
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Partner Repairer (optional)</span>
+          <select formControlName="repairerId">
+            <option value="">Unassigned</option>
+            @for (r of filteredRepairers(); track r.id) {
+              <option [value]="r.id">
+                [{{ r.market }} · {{ r.slaTier }}] {{ r.name }} ({{ r.specialty }})
+              </option>
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Priority <strong class="req">*</strong></span>
+          <select formControlName="priority">
+            @for (p of ref()?.priorities ?? []; track p) {
+              <option [value]="p">{{ p }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Assigned Adjuster <strong class="req">*</strong></span>
+          <select formControlName="assignedAdjuster">
+            @for (adj of ref()?.adjusters ?? []; track adj) {
+              <option [value]="adj">{{ adj }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Incident Date <strong class="req">*</strong></span>
+          <input type="date" formControlName="incidentDate" />
+        </label>
+
+        <label class="field">
+          <span>Initial Gross Reserve ({{ selectedPolicy()?.currency ?? 'Local' }}) <strong class="req">*</strong></span>
+          <input type="number" step="100" min="0" formControlName="grossReserveMajor" class="tabular" />
+        </label>
+
+        <label class="field span-2">
+          <span>Incident Location</span>
+          <input type="text" formControlName="incidentLocation" placeholder="e.g., M25 J15, Surrey, UK" />
+        </label>
+
+        <label class="field span-2">
+          <span>Incident Summary <strong class="req">*</strong></span>
+          <textarea
+            rows="3"
+            formControlName="incidentSummary"
+            placeholder="Brief description of loss, damages, injuries, and immediate actions…"
+          ></textarea>
+        </label>
+      </div>
+
+      @if (exceedsLimit()) {
+        <div class="inline-alert">
+          Initial gross reserve exceeds the selected policy coverage limit. Reduce the amount before registering.
+        </div>
+      }
+
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="close.emit()">Cancel</button>
+        <button type="submit" class="btn btn-primary" [disabled]="form.invalid || exceedsLimit() || store.saving()">
+          {{ store.saving() ? 'Registering…' : 'Register Claim' }}
+        </button>
+      </footer>
+    </form>
+  </div>
+</div>

@@ -1,0 +1,273 @@
+<div class="shell">
+  <!-- Top Brand Navigation Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">PY</div>
+      <div>
+        <div class="brand-title">ProtectYou <span class="brand-sep">|</span> Claims Workbench</div>
+        <div class="brand-sub">Global Motor &amp; Property · 6 Markets</div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <!-- Repairer Message Delivery Drawer Button -->
+      <button type="button" class="top-btn" (click)="openOutbox()">
+        Message Queue
+        @if (store.outboxAlertCount() > 0) {
+          <span class="badge-count">{{ store.outboxAlertCount() }}</span>
+        }
+      </button>
+
+      <!-- Adjuster Persona Switcher -->
+      <label class="persona-select">
+        <span class="persona-lbl">Adjuster</span>
+        <select [ngModel]="store.activeAdjuster()" (ngModelChange)="onAdjusterChange($event)">
+          @for (adj of store.reference()?.adjusters ?? [store.activeAdjuster()]; track adj) {
+            <option [value]="adj">{{ adj }}</option>
+          }
+        </select>
+      </label>
+
+      <button type="button" class="cta-btn" (click)="showNewClaimModal.set(true)">
+        + New Claim
+      </button>
+    </div>
+  </header>
+
+  <!-- Portfolio KPI Strip -->
+  @if (store.summary(); as sum) {
+    <section class="kpi-strip" aria-label="Portfolio summary">
+      <button type="button" class="kpi-card" (click)="store.resetFilters()">
+        <span class="kpi-label">Open Claims</span>
+        <div class="kpi-val tabular">{{ sum.openClaims }} <small>/ {{ sum.totalClaims }} total</small></div>
+        <span class="kpi-sub">{{ sum.escalatedCount }} escalated</span>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.alert]="sum.slaBreachedCount > 0"
+        (click)="filterSlaAttention()"
+      >
+        <span class="kpi-label">SLA Attention</span>
+        <div class="kpi-val tabular">
+          {{ sum.slaBreachedCount }} <small>breached</small>
+        </div>
+        <span class="kpi-sub">{{ sum.slaAtRiskCount }} due within 48h · click to filter</span>
+      </button>
+
+      <div class="kpi-card exposure-card">
+        <div class="exp-head">
+          <div>
+            <span class="kpi-label">Total Net Liability Exposure (USD eq.)</span>
+            <div class="kpi-val tabular">{{ formatMoney(sum.totalNetExposureUsdMinor, 'USD') }}</div>
+          </div>
+          <div class="market-bars">
+            @for (m of sum.byMarket; track m.market) {
+              <button
+                type="button"
+                class="mbar"
+                [class.selected]="store.filters().market === m.market"
+                [title]="m.market + ': ' + m.openClaimCount + ' open · ' + formatMoney(m.netExposureUsdMinor, 'USD')"
+                (click)="toggleMarket(m.market)"
+              >
+                <div class="mbar-track">
+                  <div class="mbar-fill" [style.height.%]="(m.netExposureUsdMinor / maxMarketExposure()) * 100"></div>
+                </div>
+                <span>{{ m.market }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.active]="store.filters().highExposureOnly"
+        (click)="filterHighExposure()"
+      >
+        <span class="kpi-label">High-Exposure Claims</span>
+        <div class="kpi-val tabular">{{ sum.highExposureCount }}</div>
+        <span class="kpi-sub">≥ $50k USD or ≥ 80% limit</span>
+      </button>
+
+      <button type="button" class="kpi-card" (click)="openOutbox()">
+        <span class="kpi-label">Message Delivery</span>
+        <div class="kpi-val tabular" [class.danger-num]="sum.failedMessageCount > 0">
+          {{ sum.failedMessageCount }} <small>needs retry</small>
+        </div>
+        <span class="kpi-sub">{{ sum.pendingScanDocumentCount }} docs scanning</span>
+      </button>
+    </section>
+  }
+
+  <!-- Main Split-Pane Workbench -->
+  <main class="workbench">
+    <!-- Left Pane: Caseload Queue -->
+    <section class="queue-pane" aria-label="Claims caseload queue">
+      <div class="filter-bar">
+        <input
+          type="search"
+          class="search-input"
+          placeholder="Search claim #, policy #, claimant, repairer…"
+          [ngModel]="store.filters().search"
+          (ngModelChange)="onSearchInput($event)"
+        />
+
+        <div class="market-chips">
+          <button type="button" [class.active]="!store.filters().market" (click)="store.updateFilters({ market: '' })">ALL</button>
+          @for (m of markets(); track m.code) {
+            <button
+              type="button"
+              [class.active]="store.filters().market === m.code"
+              (click)="toggleMarket(m.code)"
+            >
+              {{ m.code }}
+            </button>
+          }
+        </div>
+
+        <div class="filter-selects">
+          <select [ngModel]="store.filters().lineOfBusiness" (ngModelChange)="store.updateFilters({ lineOfBusiness: $event })">
+            <option value="">All LOBs</option>
+            <option value="Motor">Motor</option>
+            <option value="Property">Property</option>
+          </select>
+
+          <select [ngModel]="store.filters().status" (ngModelChange)="store.updateFilters({ status: $event })">
+            <option value="">All Statuses</option>
+            @for (st of store.reference()?.claimStatuses ?? []; track st) {
+              <option [value]="st">{{ humanizeStatus(st) }}</option>
+            }
+          </select>
+
+          <select [ngModel]="store.filters().priority" (ngModelChange)="store.updateFilters({ priority: $event })">
+            <option value="">All Priorities</option>
+            @for (p of store.reference()?.priorities ?? []; track p) {
+              <option [value]="p">{{ p }}</option>
+            }
+          </select>
+
+          <button type="button" class="toggle-chip" [class.active]="myQueueOnly()" (click)="toggleMyQueue()">
+            My Queue
+          </button>
+
+          @if (hasActiveFilters()) {
+            <button type="button" class="clear-btn" (click)="store.resetFilters()">Clear</button>
+          }
+        </div>
+      </div>
+
+      @if (store.listError(); as err) {
+        <div class="error-banner">
+          <div>
+            <strong>{{ err.title }}</strong>
+            <p>{{ err.detail }}</p>
+            @if (err.correlationId) {
+              <small>Correlation ID: <code>{{ err.correlationId }}</code></small>
+            }
+          </div>
+          <button type="button" class="retry-btn" (click)="retryCaseload()">Retry</button>
+        </div>
+      }
+
+      <div class="table-meta">
+        <span>Showing <strong>{{ store.claims().length }}</strong> of {{ store.totalCount() }} claims</span>
+        <div class="sort-links">
+          Sort:
+          <button type="button" [class.on]="store.filters().sortBy === 'sla'" (click)="sortBy('sla')">SLA</button>
+          <button type="button" [class.on]="store.filters().sortBy === 'exposure'" (click)="sortBy('exposure')">Exposure</button>
+          <button type="button" [class.on]="store.filters().sortBy === 'priority'" (click)="sortBy('priority')">Priority</button>
+          <button type="button" [class.on]="store.filters().sortBy === 'updated'" (click)="sortBy('updated')">Updated</button>
+        </div>
+      </div>
+
+      <div class="queue-list">
+        @if (store.loadingList() && store.claims().length === 0) {
+          @for (i of [1,2,3,4,5]; track i) {
+            <div class="skeleton-row"></div>
+          }
+        } @else if (store.claims().length === 0) {
+          <div class="empty-queue">
+            <p>No claims match your current filters.</p>
+            <button type="button" class="retry-btn" (click)="store.resetFilters()">Reset Filters</button>
+          </div>
+        } @else {
+          @for (c of store.claims(); track c.id) {
+            <button
+              type="button"
+              class="claim-row"
+              [class.selected]="store.selectedClaim()?.id === c.id"
+              (click)="store.selectClaim(c.id)"
+            >
+              <div class="row-line1">
+                <span class="cnum">{{ c.claimNumber }}</span>
+                <span class="mkt-chip">{{ c.market }}</span>
+                <span class="lob-chip">{{ c.lineOfBusiness }}</span>
+                <span class="sla-badge push-right" [attr.data-sla]="c.slaState">
+                  {{ formatSlaCountdown(c.slaState, c.daysUntilSla) }}
+                </span>
+              </div>
+
+              <div class="row-claimant">{{ c.claimantName }}</div>
+              <div class="row-summary">{{ c.incidentSummary }}</div>
+
+              <div class="row-bottom">
+                <span class="status-pill" [attr.data-status]="c.status">{{ humanizeStatus(c.status) }}</span>
+                <div class="exp-col tabular">
+                  <strong>{{ formatMoney(c.netOutstandingExposureMinor, c.currency) }}</strong>
+                  @if (c.currency !== 'USD') {
+                    <small>({{ formatMoney(c.netOutstandingExposureUsdMinor, 'USD', true) }})</small>
+                  }
+                </div>
+              </div>
+
+              <div class="row-flags">
+                <span class="adj-name">{{ c.assignedAdjuster }}</span>
+                <div class="indicators">
+                  @if (c.isHighExposure) {
+                    <span class="ind high" title="High Exposure">HE</span>
+                  }
+                  @if (c.pendingScanCount > 0) {
+                    <span class="ind scan" title="Document scan in progress">{{ c.pendingScanCount }} scan</span>
+                  }
+                  @if (c.failedMessageCount > 0) {
+                    <span class="ind fail" title="Failed repairer message">{{ c.failedMessageCount }} failed msg</span>
+                  }
+                </div>
+              </div>
+            </button>
+          }
+        }
+      </div>
+    </section>
+
+    <!-- Right Pane: Claim Detail Workbench -->
+    <section class="detail-pane" aria-label="Claim detail workbench">
+      <app-claim-detail />
+    </section>
+  </main>
+
+  <!-- Modals & Drawers -->
+  @if (showNewClaimModal()) {
+    <app-new-claim-modal (close)="showNewClaimModal.set(false)" />
+  }
+  @if (showOutboxDrawer()) {
+    <app-outbox-drawer (close)="showOutboxDrawer.set(false)" />
+  }
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" aria-live="polite">
+    @for (t of store.toasts(); track t.id) {
+      <div class="toast" [attr.data-kind]="t.kind">
+        <div class="toast-content">
+          <strong>{{ t.title }}</strong>
+          @if (t.detail) { <p>{{ t.detail }}</p> }
+          @if (t.correlationId) { <small>Ref: <code>{{ t.correlationId }}</code></small> }
+        </div>
+        <button type="button" class="toast-close" (click)="store.dismissToast(t.id)">✕</button>
+      </div>
+    }
+  </div>
+</div>

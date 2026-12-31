@@ -1,0 +1,521 @@
+@if (store.detailError(); as err) {
+  <div class="state-card error">
+    <h3>{{ err.title }}</h3>
+    <p>{{ err.detail }}</p>
+    @if (err.correlationId) {
+      <small>Correlation ID: <code>{{ err.correlationId }}</code></small>
+    }
+    <button type="button" class="btn btn-secondary" (click)="retryLoad()">Retry Load</button>
+  </div>
+} @else if (store.loadingDetail() && !store.selectedClaim()) {
+  <div class="state-card">Loading claim workbench…</div>
+} @else if (store.selectedClaim(); as claim) {
+  <div class="detail-shell">
+    <!-- Sticky Claim Header -->
+    <header class="claim-header">
+      <div class="header-main">
+        <div class="title-row">
+          <h2>{{ claim.claimNumber }}</h2>
+          <span class="status-pill" [attr.data-status]="claim.status">{{ humanizeStatus(claim.status) }}</span>
+          <span class="prio-pill" [attr.data-prio]="claim.priority">{{ claim.priority }}</span>
+          <span class="market-tag">{{ claim.market }} · {{ claim.lineOfBusiness }}</span>
+          <span class="ver-pill tabular" title="Optimistic concurrency ETag version">v{{ claim.rowVersion }}</span>
+          @if (claim.exposure.isHighExposure) {
+            <span class="flag-pill high">High Exposure</span>
+          }
+          @if (claim.exposure.exceedsPolicyLimit) {
+            <span class="flag-pill breach">Limit Exceeded</span>
+          }
+        </div>
+        <p class="incident-line">{{ claim.incidentSummary }}</p>
+      </div>
+      <div class="header-right">
+        <div class="sla-chip" [attr.data-sla]="claim.slaState">
+          <span class="sla-lbl">SLA {{ formatDate(claim.slaDueDate) }}</span>
+          <strong>{{ formatSlaCountdown(claim.slaState, claim.daysUntilSla) }}</strong>
+        </div>
+        <button type="button" class="btn-icon" title="Refresh claim" (click)="store.selectClaim(claim.id)">
+          ↻
+        </button>
+      </div>
+    </header>
+
+    <!-- Optimistic Concurrency Conflict Banner (409) -->
+    @if (store.conflictError(); as conflict) {
+      <div class="conflict-banner" role="alert">
+        <div>
+          <strong>This claim was updated by another user</strong>
+          <p>
+            {{ conflict.detail }} Reload the latest version before applying your change to prevent overwriting updates.
+          </p>
+        </div>
+        <div class="conflict-actions">
+          <button type="button" class="btn btn-primary btn-sm" (click)="store.resolveConflictWithLatest()">
+            Load Latest (v{{ conflict.actualVersion ?? 'new' }})
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="store.dismissConflict()">
+            Dismiss
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Tab Navigation -->
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" [class.active]="activeTab() === 'overview'" (click)="activeTab.set('overview')">
+        Overview &amp; Status
+      </button>
+      <button type="button" role="tab" [class.active]="activeTab() === 'exposure'" (click)="activeTab.set('exposure')">
+        Exposure &amp; Reserves
+        @if (claim.exposure.requiresManagerAuthority) { <span class="dot amber"></span> }
+      </button>
+      <button type="button" role="tab" [class.active]="activeTab() === 'documents'" (click)="activeTab.set('documents')">
+        Documents <span class="count">{{ claim.documents.length }}</span>
+      </button>
+      <button type="button" role="tab" [class.active]="activeTab() === 'messages'" (click)="activeTab.set('messages')">
+        Repairer Thread <span class="count">{{ claim.messages.length }}</span>
+        @if (hasFailedMessage()) { <span class="dot red"></span> }
+      </button>
+      <button type="button" role="tab" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit')">
+        Audit Trail <span class="count">{{ claim.events.length }}</span>
+      </button>
+    </nav>
+
+    <!-- Tab Body -->
+    <div class="tab-content">
+      <!-- TAB 1: OVERVIEW & STATUS -->
+      @if (activeTab() === 'overview') {
+        <div class="grid-2">
+          <section class="card">
+            <h3 class="card-title">Policy Coverage</h3>
+            <dl class="kv-grid">
+              <div><dt>Policy #</dt><dd class="mono">{{ claim.policy.policyNumber }}</dd></div>
+              <div><dt>Status</dt><dd><span class="mini-badge ok">{{ claim.policy.status }}</span></dd></div>
+              <div><dt>Insured</dt><dd>{{ claim.policy.insuredName }}</dd></div>
+              <div><dt>Tier</dt><dd>{{ claim.policy.coverageTier }}</dd></div>
+              <div>
+                <dt>Coverage Limit</dt>
+                <dd class="tabular bold">{{ formatMoneyExact(claim.policy.coverageLimitMinor, claim.currency) }}</dd>
+              </div>
+              <div>
+                <dt>Deductible</dt>
+                <dd class="tabular">{{ formatMoneyExact(claim.policy.deductibleMinor, claim.currency) }}</dd>
+              </div>
+              <div class="span-2">
+                <dt>Effective Period</dt>
+                <dd>{{ formatDate(claim.policy.effectiveFrom) }} → {{ formatDate(claim.policy.effectiveTo) }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="card">
+            <h3 class="card-title">Claimant &amp; Incident</h3>
+            <dl class="kv-grid">
+              <div><dt>Claimant</dt><dd class="bold">{{ claim.claimant.fullName }}</dd></div>
+              <div><dt>City / Lang</dt><dd>{{ claim.claimant.city }} · {{ claim.claimant.preferredLanguage }}</dd></div>
+              <div><dt>Email</dt><dd>{{ claim.claimant.email }}</dd></div>
+              <div><dt>Phone</dt><dd class="tabular">{{ claim.claimant.phone }}</dd></div>
+              <div><dt>Incident Date</dt><dd>{{ formatDate(claim.incidentDate) }}</dd></div>
+              <div><dt>Reported Date</dt><dd>{{ formatDate(claim.reportedDate) }}</dd></div>
+              <div class="span-2"><dt>Location</dt><dd>{{ claim.incidentLocation }}</dd></div>
+            </dl>
+          </section>
+        </div>
+
+        <!-- Status Transition Card -->
+        <section class="card">
+          <div class="card-head-row">
+            <h3 class="card-title">Update Claim Status</h3>
+            <span class="hint">Only valid workflow transitions are available</span>
+          </div>
+          <form [formGroup]="statusForm" (ngSubmit)="submitStatus()" class="stack-sm">
+            <div class="inline-form-row">
+              <label class="field flex-1">
+                <span>Next Status</span>
+                <select formControlName="newStatus">
+                  @for (st of claim.allowedNextStatuses; track st) {
+                    <option [value]="st">{{ humanizeStatus(st) }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field flex-2">
+                <span>
+                  Reason / Transition Note
+                  @if (selectedTransitionNeedsReason()) {
+                    <strong class="req">* required</strong>
+                  }
+                </span>
+                <input
+                  type="text"
+                  formControlName="reason"
+                  placeholder="Document adjuster rationale for audit trail…"
+                />
+              </label>
+            </div>
+            <div class="form-footer-end">
+              <button
+                type="submit"
+                class="btn btn-primary"
+                [disabled]="store.saving() || (selectedTransitionNeedsReason() && !statusForm.controls.reason.value.trim())"
+              >
+                {{ store.saving() ? 'Updating…' : 'Apply Transition' }}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Assignment Card -->
+        <section class="card">
+          <div class="card-head-row">
+            <h3 class="card-title">Workload Assignment &amp; Partner Repairer</h3>
+            <span class="hint">
+              Edits are protected against conflicting updates
+            </span>
+          </div>
+          <form [formGroup]="assignForm" (ngSubmit)="submitAssignment()" class="inline-form-row align-end">
+            <label class="field flex-1">
+              <span>Assigned Adjuster</span>
+              <select formControlName="assignedAdjuster">
+                @for (adj of ref()?.adjusters ?? []; track adj) {
+                  <option [value]="adj">{{ adj }}</option>
+                }
+              </select>
+            </label>
+            <label class="field flex-1">
+              <span>Priority</span>
+              <select formControlName="priority">
+                @for (p of ref()?.priorities ?? []; track p) {
+                  <option [value]="p">{{ p }}</option>
+                }
+              </select>
+            </label>
+            <label class="field flex-2">
+              <span>Partner Repairer</span>
+              <select formControlName="repairerId">
+                <option value="">Unassigned</option>
+                @for (r of ref()?.repairers ?? []; track r.id) {
+                  <option [value]="r.id">[{{ r.market }} · {{ r.slaTier }}] {{ r.name }} ({{ r.specialty }})</option>
+                }
+              </select>
+            </label>
+            <button type="submit" class="btn btn-secondary" [disabled]="store.saving()">
+              Save Assignment
+            </button>
+          </form>
+        </section>
+      }
+
+      <!-- TAB 2: EXPOSURE & RESERVES -->
+      @if (activeTab() === 'exposure') {
+        <section class="card">
+          <div class="card-head-row">
+            <h3 class="card-title">Outstanding Liability Exposure</h3>
+            <span class="hint">Amounts shown in local currency and USD equivalent</span>
+          </div>
+
+          <div class="kpi-mini-grid">
+            <div class="kpi-mini primary">
+              <span>Net Outstanding ({{ claim.currency }})</span>
+              <strong class="tabular">{{ formatMoneyExact(claim.exposure.netOutstandingExposureMinor, claim.currency) }}</strong>
+              <small class="tabular">USD equiv: {{ formatMoneyExact(claim.exposure.netOutstandingExposureUsdMinor, 'USD') }}</small>
+            </div>
+            <div class="kpi-mini">
+              <span>Gross Reserve</span>
+              <strong class="tabular">{{ formatMoneyExact(claim.exposure.grossReserveMinor, claim.currency) }}</strong>
+              <small class="tabular">Covered est.: {{ formatMoney(claim.exposure.grossCoveredEstimateMinor, claim.currency) }}</small>
+            </div>
+            <div class="kpi-mini">
+              <span>Paid to Date</span>
+              <strong class="tabular">{{ formatMoneyExact(claim.exposure.paidToDateMinor, claim.currency) }}</strong>
+              <small class="tabular">Deductible: {{ formatMoney(claim.exposure.deductibleMinor, claim.currency) }}</small>
+            </div>
+            <div class="kpi-mini">
+              <span>Subrogation Recovery</span>
+              <strong class="tabular">{{ formatMoneyExact(claim.exposure.subrogationRecoveryMinor, claim.currency) }}</strong>
+              <small class="tabular">Headroom: {{ formatMoney(claim.exposure.policyHeadroomMinor, claim.currency) }}</small>
+            </div>
+          </div>
+
+          <div class="limit-meter">
+            <div class="limit-meter-top">
+              <span>Policy Limit Utilization</span>
+              <strong class="tabular">
+                {{ claim.exposure.limitUtilizationPercent }}% of {{ formatMoneyExact(claim.exposure.coverageLimitMinor, claim.currency) }}
+              </strong>
+            </div>
+            <div class="meter-track">
+              <div
+                class="meter-fill"
+                [class.warn]="claim.exposure.limitUtilizationPercent >= 80 && !claim.exposure.exceedsPolicyLimit"
+                [class.danger]="claim.exposure.exceedsPolicyLimit"
+                [style.width.%]="Math.min(100, claim.exposure.limitUtilizationPercent)"
+              ></div>
+            </div>
+          </div>
+
+          @if (claim.exposure.requiresManagerAuthority) {
+            <div class="notice notice-warning">
+              <strong>Authority Escalation Notice:</strong> Net outstanding exposure exceeds the $75,000 USD adjuster authority threshold (or policy limit). Manager approval rationale is recommended.
+            </div>
+          }
+        </section>
+
+        <section class="card">
+          <h3 class="card-title">Adjust Reserves</h3>
+          <form [formGroup]="reserveForm" (ngSubmit)="submitReserves()" class="stack-sm">
+            <div class="grid-3">
+              <label class="field">
+                <span>Gross Reserve ({{ claim.currency }})</span>
+                <input type="number" min="0" step="100" formControlName="grossMajor" class="tabular" />
+              </label>
+              <label class="field">
+                <span>Paid to Date ({{ claim.currency }})</span>
+                <input type="number" min="0" step="100" formControlName="paidMajor" class="tabular" />
+              </label>
+              <label class="field">
+                <span>Subrogation Recovery ({{ claim.currency }})</span>
+                <input type="number" min="0" step="100" formControlName="recoveryMajor" class="tabular" />
+              </label>
+            </div>
+
+            <div class="preview-strip tabular">
+              <span>Live Net Preview:</span>
+              <strong>{{ formatMoneyExact(previewNetMinor(), claim.currency) }}</strong>
+              @if (previewExceedsLimit()) {
+                <span class="badge-danger">Exceeds Policy Limit!</span>
+              }
+            </div>
+
+            <label class="field">
+              <span>Reserve Adjustment Note</span>
+              <input
+                type="text"
+                formControlName="note"
+                placeholder="e.g., Updated after partner garage inspection quote…"
+              />
+            </label>
+
+            <div class="form-footer-row">
+              <label class="check-label">
+                <input type="checkbox" formControlName="allowLimitOverride" />
+                <span>Allow policy coverage limit override (requires rationale note)</span>
+              </label>
+              <button type="submit" class="btn btn-primary" [disabled]="store.saving() || reserveForm.invalid">
+                {{ store.saving() ? 'Saving…' : 'Update Reserves' }}
+              </button>
+            </div>
+          </form>
+        </section>
+      }
+
+      <!-- TAB 3: DOCUMENTS -->
+      @if (activeTab() === 'documents') {
+        <section class="card">
+          <div class="card-head-row">
+            <h3 class="card-title">Attach Supporting Evidence</h3>
+            <span class="hint">
+              Files are SHA-256 verified and scanned automatically before download is enabled.
+            </span>
+          </div>
+          <div class="upload-bar">
+            <select [(ngModel)]="uploadCategory" class="select-sm">
+              @for (cat of ref()?.documentCategories ?? []; track cat) {
+                <option [value]="cat">{{ humanizeCategory(cat) }}</option>
+              }
+            </select>
+            <input type="file" #fileInput (change)="onFileSelected($event)" class="file-input" />
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="!pendingFile() || store.saving()"
+              (click)="submitUpload(fileInput)"
+            >
+              {{ store.saving() ? 'Uploading…' : 'Upload & Queue Scan' }}
+            </button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 class="card-title">Attached Documents ({{ claim.documents.length }})</h3>
+          @if (claim.documents.length === 0) {
+            <div class="empty-inline">No documents attached yet.</div>
+          } @else {
+            <div class="doc-list">
+              @for (doc of claim.documents; track doc.id) {
+                <div class="doc-row" [class.quarantined]="doc.scanStatus === 'Quarantined'">
+                  <div class="doc-main">
+                    <div class="doc-name">
+                      <strong>{{ doc.fileName }}</strong>
+                      <span class="mini-badge">{{ humanizeCategory(doc.category) }}</span>
+                      <span class="scan-pill" [attr.data-scan]="doc.scanStatus">{{ doc.scanStatus }}</span>
+                    </div>
+                    <div class="doc-meta tabular">
+                      <span>{{ formatBytes(doc.sizeBytes) }}</span>
+                      <span>By {{ doc.uploadedBy }} · {{ formatDateTime(doc.uploadedAtUtc) }}</span>
+                      <span class="mono">SHA-256: {{ doc.sha256Checksum.slice(0, 14) }}…</span>
+                    </div>
+                    @if (doc.scanNote) {
+                      <div class="doc-note">{{ doc.scanNote }}</div>
+                    }
+                  </div>
+                  <div class="doc-actions">
+                    @if (doc.scanStatus === 'Quarantined') {
+                      <span class="blocked-lbl">Quarantined — Blocked</span>
+                    } @else {
+                      <a class="btn btn-secondary btn-sm" [href]="doc.downloadUrl" target="_blank" rel="noopener">
+                        Download
+                      </a>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB 4: REPAIRER MESSAGES -->
+      @if (activeTab() === 'messages') {
+        <section class="card">
+          <div class="card-head-row">
+            <div>
+              <h3 class="card-title">
+                Partner Repairer Communication
+                @if (claim.repairer) {
+                  — {{ claim.repairer.name }}
+                }
+              </h3>
+              @if (claim.repairer) {
+                <p class="hint">
+                  {{ claim.repairer.slaTier }} Partner · {{ claim.repairer.contactEmail }} · {{ claim.repairer.phone }}
+                </p>
+              } @else {
+                <p class="hint danger-txt">
+                  No repairer assigned yet. Assign one in Overview &amp; Status to send messages.
+                </p>
+              }
+            </div>
+            <span class="async-badge" title="Queued asynchronously via transactional outbox">Queued Delivery</span>
+          </div>
+
+          <div class="thread">
+            @if (claim.messages.length === 0) {
+              <div class="empty-inline">No messages exchanged with partner repairer yet.</div>
+            } @else {
+              @for (msg of claim.messages; track msg.id) {
+                <div
+                  class="msg-bubble"
+                  [class.outbound]="msg.direction === 'Outbound'"
+                  [class.failed]="msg.deliveryStatus === 'Failed'"
+                >
+                  <div class="msg-meta">
+                    <strong>{{ msg.sender }}</strong>
+                    <span class="dir-tag">{{ msg.direction }}</span>
+                    <span>{{ formatDateTime(msg.createdAtUtc) }}</span>
+                    @if (msg.direction === 'Outbound') {
+                      <span class="deliv-pill" [attr.data-deliv]="msg.deliveryStatus">
+                        {{ msg.deliveryStatus }}
+                        @if (msg.attemptCount > 0) { ({{ msg.attemptCount }}/3) }
+                      </span>
+                    }
+                  </div>
+                  <p class="msg-body">{{ msg.body }}</p>
+                  @if (msg.lastError) {
+                    <div class="msg-error">
+                      <span>{{ msg.lastError }}</span>
+                      @if (msg.deliveryStatus === 'Failed') {
+                        <button
+                          type="button"
+                          class="btn btn-primary btn-xs"
+                          [disabled]="store.saving()"
+                          (click)="store.retryMessage(msg.id)"
+                        >
+                          Retry Dispatch
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            }
+          </div>
+
+          @if (claim.repairer) {
+            <div class="compose-area">
+              <label class="field">
+                <span>New Outbound Message to {{ claim.repairer.name }}</span>
+                <textarea
+                  rows="2"
+                  [(ngModel)]="messageBody"
+                  placeholder="Request quote update, parts ETA, or approve interim authority…"
+                ></textarea>
+              </label>
+              <div class="form-footer-end">
+                <div class="btn-group">
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    [disabled]="!messageBody.trim() || store.saving()"
+                    (click)="simulateReply()"
+                  >
+                    Log Repairer Reply
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    [disabled]="!messageBody.trim() || store.saving()"
+                    (click)="sendOutbound()"
+                  >
+                    Send Message
+                  </button>
+                </div>
+              </div>
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB 5: AUDIT TIMELINE -->
+      @if (activeTab() === 'audit') {
+        <section class="card">
+          <div class="card-head-row">
+            <h3 class="card-title">Activity &amp; Audit History</h3>
+            <span class="hint">Chronological record of status changes, reserves, documents, and repairer updates</span>
+          </div>
+          <div class="timeline">
+            @for (evt of claim.events; track evt.id) {
+              <div class="tl-item">
+                <div class="tl-dot" [attr.data-type]="evt.eventType"></div>
+                <div class="tl-body">
+                  <div class="tl-top">
+                    <span class="tl-type">{{ humanizeEventType(evt.eventType) }}</span>
+                    <span class="tl-actor">{{ evt.actor }}</span>
+                    <span class="tl-time tabular">{{ formatDateTime(evt.createdAtUtc) }}</span>
+                  </div>
+                  <p class="tl-sum">{{ evt.summary }}</p>
+                  @if (formatEventMetadata(evt.metadataJson, claim.currency); as chips) {
+                    @if (chips.length > 0) {
+                      <div class="tl-chips">
+                        @for (chip of chips; track chip.label + chip.value) {
+                          <span class="tl-chip">
+                            <span class="tl-chip-lbl">{{ chip.label }}:</span>
+                            <strong>{{ chip.value }}</strong>
+                          </span>
+                        }
+                      </div>
+                    }
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  </div>
+} @else {
+  <div class="state-card">
+    <h3>Select a claim</h3>
+    <p>Choose a claim from the caseload queue to inspect details, reserves, documents, and repairer communications.</p>
+  </div>
+}

@@ -1,0 +1,77 @@
+<div class="drawer-backdrop" (click)="close.emit()">
+  <aside class="drawer" (click)="$event.stopPropagation()" aria-label="Repairer Message Queue">
+    <header class="drawer-header">
+      <div>
+        <h2>Repairer Message Queue</h2>
+        <p class="drawer-subtitle">
+          Tracks outbound partner repairer messages. Failed deliveries retry automatically up to 3 times.
+        </p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-xs" (click)="store.loadOutbox()">Refresh</button>
+        <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close drawer">✕</button>
+      </div>
+    </header>
+
+    <div class="drawer-body">
+      @if (store.outboxItems().length === 0) {
+        <div class="empty-inline">All outbound repairer messages are clear.</div>
+      } @else {
+        @for (item of store.outboxItems(); track item.id) {
+          <div
+            class="outbox-card"
+            [class.dead]="item.status === 'DeadLetter'"
+            [class.done]="item.status === 'Completed'"
+          >
+            <div class="row-top">
+              <div class="card-heading">
+                <span class="type">{{ item.claimNumber || humanizeOutboxType(item.messageType) }}</span>
+                @if (item.repairerName) {
+                  <span class="repairer-name">{{ item.repairerName }}</span>
+                }
+              </div>
+              <span class="outbox-badge" [attr.data-status]="item.status">
+                {{ humanizeOutboxStatus(item.status) }}
+              </span>
+            </div>
+
+            @if (item.messagePreview) {
+              <p class="msg-preview">{{ item.messagePreview }}</p>
+            }
+
+            <div class="meta tabular">
+              <span>{{ humanizeOutboxType(item.messageType) }} · Attempt {{ item.attemptCount }} of {{ item.maxAttempts }}</span>
+              <span>{{ formatDateTime(item.updatedAtUtc) }}</span>
+            </div>
+
+            @if (item.status === 'Pending') {
+              <div class="meta-note">Next automatic retry: {{ formatDateTime(item.nextAttemptAtUtc) }}</div>
+            }
+
+            @if (item.lastError) {
+              <div class="err-box">{{ item.lastError }}</div>
+            }
+
+            @if (item.claimId) {
+              <div class="card-actions">
+                <button type="button" class="btn btn-secondary btn-xs" (click)="openClaim(item.claimId)">
+                  Open Claim
+                </button>
+                @if (item.status === 'DeadLetter') {
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-xs"
+                    [disabled]="store.saving()"
+                    (click)="retry(item.claimId, item.aggregateId)"
+                  >
+                    Retry Dispatch
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+  </aside>
+</div>

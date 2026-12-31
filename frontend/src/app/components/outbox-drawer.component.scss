@@ -1,0 +1,88 @@
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.outbox-card {
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--brand-blue);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  background: var(--surface-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+
+  &.dead {
+    border-left-color: var(--danger-solid);
+    background: var(--danger-bg-soft);
+  }
+
+  &.done {
+    border-left-color: var(--success-solid);
+  }
+}
+
+.row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.type {
+  font-weight: 700;
+  font-size: var(--fs-base);
+  color: var(--navy-900);
+}
+
+.repairer-name {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.msg-preview {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-primary);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px var(--space-2);
+}
+
+.meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.meta-note {
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+  font-weight: 500;
+}
+
+.err-box {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  padding: 6px var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: 2px;
+}
