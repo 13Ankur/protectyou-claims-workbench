@@ -1,0 +1,28 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.db
+*.db-shm
+*.db-wal
+backend/data/
+backend/uploads/
+backend/src/ClaimsWorkbench.Api/data/
+backend/src/ClaimsWorkbench.Api/uploads/
+
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+coverage/
+
+# OS / IDE / Local caches
+.DS_Store
+.vscode/
+.idea/
+Library/
+.local/
+.nuget/
+*.log
