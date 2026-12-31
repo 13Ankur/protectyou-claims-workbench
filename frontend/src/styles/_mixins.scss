@@ -1,0 +1,33 @@
+/* ==========================================================================
+   ProtectYou Claims Workbench — Reusable SCSS Mixins
+   ========================================================================== */
+
+@mixin flex-between($gap: var(--space-3)) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $gap;
+}
+
+@mixin flex-center($gap: 6px) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $gap;
+}
+
+@mixin focus-ring {
+  outline: 2px solid var(--brand-cyan);
+  outline-offset: 0;
+  border-color: var(--brand-blue);
+}
+
+@mixin pill-base($font-size: var(--fs-xs), $padding: 2px 8px) {
+  display: inline-flex;
+  align-items: center;
+  padding: $padding;
+  border-radius: var(--radius-pill);
+  font-size: $font-size;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
